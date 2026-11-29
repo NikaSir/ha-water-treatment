@@ -1,6 +1,6 @@
 # Контракт панели «Водоподготовка»
 
-Владелец `water_treatment`; маршрут `/dashboard-water-treatment`; web component `nikas-water-treatment-panel`. Значок бокового меню — `mdi:filter-outline`; `brand/icon.svg` и соответствующий `brand/icon.png` используют тот же контур фильтра. Родительский маршрут заголовка `/home/overview`. Вкладки по порядку: Обзор (`overview`), Фильтры (`filters`), Ёлка (`softener`), Жёсткость (`quality`), Настройки (`settings`, `mdi:cog-outline`). Обзор — стартовая вкладка новой панели; сохранённый выбор пользователя имеет приоритет. Давление и статистика находятся в соседнем приложении учёта воды.
+Владелец `water_treatment`; маршрут `/dashboard-water-treatment`; web component `nikas-water-treatment-panel`. Значок бокового меню — `mdi:filter-outline`; В Marketplace используется фирменная пиктограмма фильтра из `brand/icon.svg` и её PNG-экспортов. Родительский маршрут заголовка `/home/overview`. Вкладки по порядку: Обзор (`overview`), Фильтры (`filters`), Ёлка (`softener`), Жёсткость (`quality`), Настройки (`settings`, `mdi:cog-outline`). Обзор — стартовая вкладка новой панели; сохранённый выбор пользователя имеет приоритет. Давление и статистика находятся в соседнем приложении учёта воды.
 
 Независимое чтение питьевого водомера HA; API журнала `water_treatment/filters` с проверкой прав администратора на изменение и ревизии. Накопительные показания и Recorder не изменяются. [Переход и хранение данных](WATER_SPLIT_MIGRATION.md).
 
