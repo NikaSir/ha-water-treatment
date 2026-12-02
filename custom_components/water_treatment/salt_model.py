@@ -57,21 +57,43 @@ def _subtract(cfg, mass, measured):
         cfg['estimated_kg'] = None if mass is None else round(max(0, cfg['estimated_kg'] - mass), 6)
 
 
-def _replay_stock(cfg, event):
-    """Insert a past cycle into the calculation, preserving the audit history."""
+def _last_stock_reset(history):
+    return next((i for i in range(len(history) - 1, -1, -1)
+                 if history[i].get('action') == 'service'), -1)
+
+
+def regeneration_duplicate_indices(history):
+    """Keep the first occurrence of each exact regeneration record."""
+    seen_by_date = {}
+    duplicates = []
+    for index, item in enumerate(history):
+        stamp = item.get('date')
+        if item.get('action') != 'regeneration' or not isinstance(stamp, str):
+            continue
+        seen = seen_by_date.setdefault(stamp, [])
+        if item in seen:
+            duplicates.append(index)
+        else:
+            seen.append(item)
+    return duplicates
+
+
+def _replay_stock(cfg, event=None):
+    """Rebuild the current balance from the last recorded stock reset."""
     history = cfg['history']
-    reset = max((i for i, item in enumerate(history) if item.get('action') == 'service'), default=-1)
+    reset = _last_stock_reset(history)
     if reset < 0:
         raise ValueError('Для прошлой регенерации нужна запись обслуживания с исходным запасом соли')
     opening = history[reset]
-    if event['date'] < opening['date']:
+    if event is not None and event['date'] < opening['date']:
         raise ValueError('Дата регенерации раньше последнего обслуживания бака')
     stock = round(number(opening.get('remaining_kg'), 100, allow_zero=True)
                   + number(opening.get('added_kg'), 100, allow_zero=True), 6)
     balance = {'known_kg': number(stock, 100, allow_zero=True), 'estimated_kg': stock}
     movements = [item for item in history[reset + 1:]
                  if item.get('action') in ('topup', 'remove', 'regeneration')]
-    movements.append(event)
+    if event is not None:
+        movements.append(event)
     # Same-day movements keep their recorded order; the new cycle follows them.
     for _, item in sorted(enumerate(movements), key=lambda pair: (pair[1]['date'], pair[0])):
         action = item['action']
@@ -91,6 +113,29 @@ def _replay_stock(cfg, event):
     return balance
 
 
+def _cleanup_regenerations(cfg, stamp):
+    history = cfg['history']
+    duplicates = set(regeneration_duplicate_indices(history))
+    if not duplicates:
+        return cfg
+
+    reset = _last_stock_reset(history)
+    kept = [item for index, item in enumerate(history) if index not in duplicates]
+    cfg['history'] = kept
+    if max(duplicates) > reset:
+        if reset >= 0:
+            cfg.update(_replay_stock(cfg))
+        elif cfg['known_kg'] is not None or cfg['estimated_kg'] is not None:
+            raise ValueError('Для пересчёта запаса сначала запишите обслуживание бака с текущим остатком соли')
+
+    recorded_cycles = sum(item.get('action') == 'regeneration' for item in kept)
+    cfg['regenerations'] = max(cfg['regenerations'] - len(duplicates), recorded_cycles)
+    cfg.setdefault('history_archive', []).append({
+        'date': stamp, 'history': history, 'reason': 'exact_regeneration_duplicates',
+    })
+    return cfg
+
+
 def salt_action(current, action, payload, today):
     cfg = migrate_salt(current)
     stamp = event_date(payload, today)
@@ -101,11 +146,13 @@ def salt_action(current, action, payload, today):
             raise ValueError('Событие раньше последней записи запаса; уточните текущий остаток')
     if action == 'regeneration' and cfg['last_tank_service'] and stamp < cfg['last_tank_service']:
         raise ValueError('Дата регенерации раньше последнего обслуживания бака')
+    if action == 'cleanup_regenerations':
+        return _cleanup_regenerations(cfg, stamp)
     if action == 'cleanup':
         # Only remove exact checks and top-ups superseded by an explicit stock reset.
         # Equal top-ups after that reset may be real and must remain untouched.
         history = cfg['history']
-        reset = max((i for i, item in enumerate(history) if item.get('action') == 'service'), default=-1)
+        reset = _last_stock_reset(history)
         seen = set()
         kept = []
         for i, item in enumerate(history):
@@ -176,6 +223,8 @@ def salt_action(current, action, payload, today):
         for key, maximum in (('water_m3', 10), ('refill_l', 100)):
             if payload.get(key) is not None:
                 event[key] = number(payload[key], maximum, allow_zero=True)
+        if event in cfg['history']:
+            raise ValueError('Такая регенерация за выбранную дату уже записана')
         if retrospective:
             cfg.update(_replay_stock(cfg, event))
         else:

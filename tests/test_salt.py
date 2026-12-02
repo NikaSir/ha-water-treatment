@@ -292,3 +292,61 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(sum(e['action']=='topup' and e['date']=='2026-11-01' for e in cleaned['history']), 2)
         again = act(cleaned, 'cleanup', {}, today)
         self.assertEqual(again, cleaned)
+
+    def test_regeneration_cleanup_replays_stock_and_preserves_distinct_same_day_cycles(self):
+        act = self.m['salt_action']
+        today = date(2026, 12, 2)
+        cfg = act(self.m['salt_defaults'](), 'service',
+                  {'date': '2026-11-25', 'remaining_kg': 0, 'added_kg': 3}, today)
+        cfg = act(cfg, 'regeneration', {'date': '2026-12-01', 'completed': True}, today)
+        cfg = act(cfg, 'regeneration', {'date': '2026-12-01', 'completed': True, 'salt_kg': 0.5}, today)
+        cfg = act(cfg, 'check', {'date': '2026-12-01', 'level': 'enough'}, today)
+        # A journal last written by a version which allowed duplicate cycles.
+        cfg['history'].insert(2, deepcopy(cfg['history'][1]))
+        cfg.update(regenerations=3, estimated_kg=0.5)
+        before = deepcopy(cfg)
+
+        cleaned = act(cfg, 'cleanup_regenerations', {}, today)
+
+        self.assertEqual(cleaned['history'], before['history'][:2] + before['history'][3:])
+        self.assertEqual(cleaned['regenerations'], 2)
+        self.assertEqual(cleaned['estimated_kg'], 1.5)
+        self.assertIsNone(cleaned['known_kg'])
+        self.assertEqual(cleaned['last_checked'], '2026-12-01')
+        self.assertEqual(cleaned['level'], 'enough')
+        self.assertEqual(cleaned['history_archive'][-1]['history'], before['history'])
+        self.assertEqual(act(cleaned, 'cleanup_regenerations', {}, today), cleaned)
+        self.assertEqual(cfg, before)
+
+    def test_cleanup_before_stock_reset_keeps_current_measured_stock(self):
+        act = self.m['salt_action']
+        today = date(2026, 12, 2)
+        cfg = act(self.m['salt_defaults'](), 'regeneration',
+                  {'date': '2026-11-28', 'completed': True}, today)
+        cfg = act(cfg, 'service', {'date': '2026-12-01', 'remaining_kg': 2, 'added_kg': 4}, today)
+        cfg['history'].insert(1, deepcopy(cfg['history'][0]))
+        cfg['regenerations'] += 1
+
+        cleaned = act(cfg, 'cleanup_regenerations', {}, today)
+
+        self.assertEqual(cleaned['known_kg'], 6)
+        self.assertEqual(cleaned['estimated_kg'], 6)
+        self.assertEqual(cleaned['regenerations'], 1)
+
+    def test_cleanup_without_opening_stock_preserves_unknown_and_rejects_unverifiable_balance(self):
+        act = self.m['salt_action']
+        today = date(2026, 12, 2)
+        cfg = act(self.m['salt_defaults'](), 'regeneration', {'completed': True}, today)
+        cfg['history'].append(deepcopy(cfg['history'][0]))
+        cfg['regenerations'] += 1
+
+        cleaned = act(cfg, 'cleanup_regenerations', {}, today)
+
+        self.assertEqual(cleaned['regenerations'], 1)
+        self.assertIsNone(cleaned['known_kg'])
+        self.assertIsNone(cleaned['estimated_kg'])
+        cfg['estimated_kg'] = 1
+        before = deepcopy(cfg)
+        with self.assertRaisesRegex(ValueError, 'обслуживание бака'):
+            act(cfg, 'cleanup_regenerations', {}, today)
+        self.assertEqual(cfg, before)
