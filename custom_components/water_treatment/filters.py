@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, ENTITY_MAP
-from .salt_model import migrate_salt, salt_action, salt_status
+from .salt_model import migrate_salt, regeneration_duplicate_indices, salt_action, salt_status
 from .treatment_model import treatment_defaults, treatment_action, treatment_status
 from .filter_model import CARTRIDGES, defaults, softening_basis, status, update_settings
 from .migration import assert_no_legacy_writer, load_envelope
@@ -66,10 +66,13 @@ class FilterStore:
         assert_no_legacy_writer(self.hass)
         today = dt_util.now().date()
         meter = self.meter()
+        history = self.data['salt']['history']
+        duplicate_dates = sorted(history[index]['date'] for index in regeneration_duplicate_indices(history))
         return {'settings': deepcopy(self.data), 'revision': self.revision,
                 'migration': {key: value for key, value in self.envelope.get('migration', {}).items()
                               if key != 'source_snapshot'},
                 'salt_status': salt_status(self.data['salt'], today, self.data['treatment']['profile']),
+                'regeneration_duplicates': duplicate_dates,
                 'treatment_status': treatment_status(self.data['treatment']),
                 'softening_basis': softening_basis(self.data),
                 'meter': meter, 'today': today.isoformat(),
@@ -92,6 +95,8 @@ class FilterStore:
             data = deepcopy(self.data)
             if action.startswith('salt_'):
                 data['salt'] = salt_action(data['salt'], action[5:], payload, dt_util.now().date())
+                if action == 'salt_cleanup_regenerations' and data['salt'] == self.data['salt']:
+                    return self.snapshot()
             elif action.startswith('treatment_'):
                 kind = action[len('treatment_'):]
                 apply = payload.get('apply_to_filter', False)
@@ -142,7 +147,8 @@ class FilterStore:
 
 @websocket_api.websocket_command({vol.Required('type'): f'{DOMAIN}/filters',
                                  vol.Optional('action', default='get'): vol.In(('get', 'settings', 'replace', 'record',
-                                     'salt_cleanup', 'salt_settings', 'salt_topup', 'salt_check', 'salt_service', 'salt_remove', 'salt_regeneration',
+                                     'salt_cleanup', 'salt_cleanup_regenerations', 'salt_settings',
+                                     'salt_topup', 'salt_check', 'salt_service', 'salt_remove', 'salt_regeneration',
                                      'treatment_settings', 'treatment_gh', 'treatment_old_profile')),
                                  vol.Optional('payload', default=dict): dict,
                                  vol.Optional('revision'): int,
