@@ -1,7 +1,7 @@
 /* NikaS Water Treatment — standalone manual-maintenance panel. */
 const TREATMENT_APP = Object.freeze({
   title: "Водоподготовка",
-  uiVersion: "0.2.0-beta008",
+  uiVersion: "0.2.0-beta011",
   preferredView: "overview",
   safeReturnRoute: "/home/overview",
   tabs: [
@@ -108,7 +108,6 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     this._refreshToken = 0;
     this._refreshDelayTimer = null;
     this._refreshResultTimer = null;
-    this._toastTimer = null;
     this._removeScrollBoundaryGuard = null;
     this._hold = null;
     this._holdFiredUntil = 0;
@@ -156,12 +155,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       window.clearTimeout(this._refreshResultTimer);
       this._refreshResultTimer = null;
     }
-    if (this._toastTimer !== null) {
-      window.clearTimeout(this._toastTimer);
-      this._toastTimer = null;
-    }
-    const previousToast = this.shadowRoot.querySelector(".panel-toast");
-    if (previousToast) previousToast.classList.remove("visible");
+    this._setRefreshVisual("idle");
     if (this._removeScrollBoundaryGuard) {
       this._removeScrollBoundaryGuard();
       this._removeScrollBoundaryGuard = null;
@@ -174,11 +168,13 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     const tabs = Array.isArray(config.tabs) && config.tabs.length
       ? config.tabs.slice(0, 5)
       : TREATMENT_APP.tabs;
+    const installedVersion = config.integration_version;
+    const integrationVersion = typeof installedVersion === "string" && /^\d+\.\d+\.\d+(?:-beta\d{3})?$/.test(installedVersion)
+      ? installedVersion
+      : "—";
     return {
       title: config.title || TREATMENT_APP.title,
-      uiVersion: /^\d+\.\d+\.\d+$/.test(String(config.ui_version || ""))
-        ? String(config.ui_version)
-        : TREATMENT_APP.uiVersion,
+      versionCaption: `UI v${TREATMENT_APP.uiVersion} / ${integrationVersion}`,
       tabs: tabs,
       entities: Object.assign({}, TREATMENT_APP.entities, config.entities || {}),
     };
@@ -192,19 +188,20 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       + '<div class="app-shell nikas-shell">'
       + '<header class="app-header nikas-shell__header">'
       + '<button type="button" class="header-action nikas-shell__side-action" id="menu" aria-label="Меню Home Assistant">'
-      + '<ha-icon icon="mdi:menu"></ha-icon></button>'
-      + '<button type="button" class="header-title nikas-shell__title" id="return-source" aria-label="Вернуться на главную панель">'
+      + '<ha-icon icon="mdi:menu" aria-hidden="true"></ha-icon></button>'
+      + '<button type="button" class="header-title nikas-shell__title" id="return-source" aria-label="Вернуться на главную панель" aria-describedby="header-versions">'
       + '<strong>' + escapeHtml(config.title) + '</strong>'
-      + '<small>UI v' + escapeHtml(config.uiVersion) + '</small></button>'
-      + '<button type="button" class="header-action nikas-shell__side-action nikas-shell__side-action--right" id="refresh" aria-label="Обновить">'
-      + '<ha-icon icon="mdi:refresh"></ha-icon></button>'
+      + '<small id="header-versions">' + escapeHtml(config.versionCaption) + '</small></button>'
+      + '<button type="button" class="header-action nikas-shell__side-action nikas-shell__side-action--right nikas-shell__side-action--refresh" id="refresh" aria-label="Обновить" aria-busy="false">'
+      + '<ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon></button>'
       + '</header>'
       + '<main class="canvas-viewport nikas-shell__viewport" aria-label="Рабочая область панели">'
       + '<div class="work-canvas nikas-shell__canvas"><div class="work-content nikas-shell__content"></div></div></main>'
       + '<nav class="tabbar nikas-shell__tabs" aria-label="Разделы"></nav>'
       + '<div class="scale-status" role="status" aria-live="polite">Масштаб 100%</div>'
-      + '<div class="panel-toast" role="status" aria-live="polite"></div>'
+      + '<div class="panel-toast" role="status" aria-live="polite" aria-atomic="true"></div>'
       + '</div>';
+    this._syncRefreshTheme();
     this._removeScrollBoundaryGuard = createNikasShellScrollBoundaryGuard({
       host: this,
       viewport: this.shadowRoot.querySelector(".canvas-viewport"),
@@ -322,7 +319,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
   }
 
   _viewMarkup(view) {
-    if (view === "overview") return waterOverviewMarkup(this._config().uiVersion);
+    if (view === "overview") return waterOverviewMarkup(TREATMENT_APP.uiVersion);
     if (view === "softener") return this._saltMarkup() + waterSoftenerMarkup();
     if (view === "quality") return waterQualityMarkup();
     if (view === "settings") return this._settingsMarkup();
@@ -440,7 +437,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
 
   _loadFilters(fill) {
     if (this._filterLoadPromise) return this._filterLoadPromise;
-    if (this._filterBusy || !this._hass || typeof this._hass.callWS !== "function") return Promise.resolve();
+    if (this._filterBusy || !this._hass || typeof this._hass.callWS !== "function") return Promise.resolve(false);
     this._filterLoadPromise = this._readFilters(fill).finally(() => {
       this._filterLoadPromise = null;
       this._scheduleFiltersRefresh();
@@ -460,6 +457,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     const guard = {edits: new Map(this._filterControlEdits), ids: null, preserveDrafts: true};
     try {
       const data = await this._withTimeout(this._hass.callWS({ type: "water_treatment/filters" }), 15000);
+      if (!data || typeof data !== "object") throw new Error("Некорректный снимок водоподготовки");
       this._filterLoadError = false;
       for (const [selector, message] of this._loadErrorMessages) {
         const node = this.shadowRoot.querySelector(selector);
@@ -470,6 +468,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       this._paintFilters(true, guard);
       this._setText("[data-filter-message]", "");
       this._setText("[data-filter-settings-message]", "Данные водоподготовки актуальны");
+      return true;
     } catch (error) {
       this._filterData = null;
       this._filterLoadError = true;
@@ -488,8 +487,12 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       this.shadowRoot.querySelectorAll('[data-filter-card], [data-salt-card]').forEach(node => { node.dataset.status = 'unknown'; });
       this._setText('[data-salt-coverage-note]', 'Нет данных для оценки');
       this._setText('[data-treatment-codes]', '');
+      this._setText('[data-regeneration-duplicates]', '');
+      const cleanup = this.shadowRoot.querySelector('[data-filter-action="salt_cleanup_regenerations"]');
+      if (cleanup) cleanup.disabled = true;
       paintWaterGhHistory(this, [], 'Нет данных');
       paintWaterSofteningBasis(this);
+      return false;
     }
   }
 
@@ -516,6 +519,9 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       + '<p>Настройки меняют дозу и напоминание; досыпку записывает отдельная кнопка выше. Для старой версии 1 кг/цикл предварителен. Современные 1,5 кг автоматически не применяются. Интервал проверки по умолчанию 6 дней.</p>'
       + '<button type="button" data-filter-action="salt_cleanup">Убрать точные повторы</button>'
       + '<p>Очистка объединяет одинаковые проверки и досыпки до последнего обслуживания бака. Исходный журнал сохраняется в архиве.</p>'
+      + '<button type="button" data-filter-action="salt_cleanup_regenerations" disabled>Удалить дубли регенераций</button>'
+      + '<p data-regeneration-duplicates></p>'
+      + '<p data-regeneration-cleanup-message role="status" aria-live="polite"></p>'
       + '<p data-salt-history></p></details></section>';
   }
 
@@ -530,6 +536,10 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       : state.days > 0 ? state.days + ' дн.' : state.days === 0 ? 'Сегодня' : 'Просрочена на ' + Math.abs(state.days) + ' дн.');
     paintWaterDetail(this, 'salt-added', cfg.last_added_kg == null ? 'Не записана' : waterCompactNumber(cfg.last_added_kg) + ' кг',
       cfg.last_added ? waterRecordedDate(cfg.last_added) : '');
+    const duplicates = this._filterData.regeneration_duplicates;
+    this._setText('[data-regeneration-duplicates]', duplicates?.length
+      ? 'Лишних записей: ' + duplicates.length + ' (' + [...new Set(duplicates)].map(waterRecordedDate).join(', ') + ').'
+      : duplicates ? 'Точных дублей регенераций нет.' : '');
     this._setText('[data-salt-history]',cfg.history.slice(-30).reverse().map(waterSaltEventText).join(' • ') || 'История пока пуста');
     const card=this.shadowRoot.querySelector('[data-salt-card]');
     if(card) card.dataset.status = state.state === 'ok' ? 'ok' : ['low','empty'].includes(state.state) ? 'due' : state.state === 'check' ? 'warning' : 'unknown';
@@ -631,12 +641,15 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     }
     const admin = this._hass.user && this._hass.user.is_admin;
     this.shadowRoot.querySelectorAll('[data-filter-action]').forEach(button => {
-      button.disabled = button.dataset.filterAction !== 'reload' && !admin;
+      const action = button.dataset.filterAction;
+      button.disabled = action !== 'reload' && (!admin
+        || (action === 'salt_cleanup_regenerations' && !this._filterData.regeneration_duplicates?.length));
     });
   }
 
   _filterMessage(message, action, filter) {
     if (action === 'settings') this._setText('[data-filter-settings-message]', message);
+    else if (action === 'salt_cleanup_regenerations') this._setText('[data-regeneration-cleanup-message]', message);
     else if (action.startsWith('salt_')) {
       this._setText('[data-salt-message]', message);
       if (action === 'salt_regeneration') this._setText('[data-cycle-message]', message);
@@ -655,11 +668,19 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     if (this._filterBusy) return;
     const feedback = message => this._filterMessage(message, action, button.dataset.filter);
     const root = this.shadowRoot;
-    const editingRevision = this._filterEditingRevision(action);
+    const cleanupRegenerations = action === 'salt_cleanup_regenerations';
+    const editingRevision = cleanupRegenerations ? this._filterData?.revision : this._filterEditingRevision(action);
     const saltDraftRevision = this._saltDraftRevision;
     const value = id => root.querySelector('#' + id).value;
     let payload;
-    if (action === 'salt_cleanup') {
+    if (cleanupRegenerations) {
+      const duplicates = this._filterData?.regeneration_duplicates;
+      if (!duplicates?.length) return;
+      const dates = [...new Set(duplicates)].map(waterRecordedDate).join(', ');
+      if (!window.confirm('Удалить точные дубли регенераций за ' + dates
+        + '? Исходный журнал сохранится в архиве, остаток соли и число циклов будут пересчитаны.')) return;
+      payload = {};
+    } else if (action === 'salt_cleanup') {
       if (!window.confirm('Убрать точные повторы проверок и досыпок до последнего обслуживания? Исходный журнал будет сохранён в архиве; текущий запас не изменится.')) return;
       payload = {};
     } else if (action.startsWith('treatment_') || ['salt_service','salt_remove','salt_regeneration'].includes(action)) {
@@ -729,7 +750,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
         ? this._filterData.revision : editingRevision;
       // Keep the same id after an ambiguous failure, including a panel reload.
       const pendingKey = 'water-treatment:pending:' + (this._hass.user?.id || 'current') + ':' + action;
-      const payloadFingerprint = JSON.stringify(payload);
+      const payloadFingerprint = JSON.stringify(cleanupRegenerations ? [editingRevision, payload] : payload);
       let pending = this._pendingWrites.get(action);
       if (!pending) {
         try { pending = JSON.parse(sessionStorage.getItem(pendingKey)); } catch (_error) { /* Optional storage. */ }
@@ -762,12 +783,13 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       feedback(action === 'salt_topup'
         ? 'Сохранено: досыпано ' + this._formatNumber(payload.kg, 1) + ' кг. Дата и масса показаны выше.'
         : action === 'salt_regeneration' ? 'Сохранено: регенерация за ' + waterRecordedDate(payload.date) + '.'
+        : cleanupRegenerations ? 'Точные дубли регенераций удалены.'
         : newerCartridgeDraft ? 'Запись сохранена. Новые изменения ещё не сохранены.' : 'Сохранено');
     } catch (error) {
       feedback('Не сохранено: ' + waterErrorText(error));
     } finally {
       this._filterBusy = false;
-      button.disabled = false;
+      button.disabled = cleanupRegenerations && !this._filterData?.regeneration_duplicates?.length;
       this._scheduleFiltersRefresh();
     }
   }
@@ -787,7 +809,8 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     if (!this._shellMounted) return;
     const config = this._config();
     this._setText(".header-title strong", config.title);
-    this._setText(".header-title small", "UI v" + config.uiVersion);
+    this._setText("#header-versions", config.versionCaption);
+    this._syncRefreshTheme();
     paintWaterOverview(this);
     if (!this._filterData && !this._filterLoadPromise && !this._filterBusy) this._loadFilters();
     window.NikasPanelZoom && window.NikasPanelZoom.attach
@@ -824,24 +847,34 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     });
   }
 
+  _syncRefreshTheme() {
+    const button = this.shadowRoot.querySelector("#refresh");
+    const darkMode = this._hass?.themes?.darkMode ?? window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const colorMode = darkMode ? "dark" : "light";
+    if (button.dataset.nikasColorMode !== colorMode) button.dataset.nikasColorMode = colorMode;
+  }
+
   _setRefreshVisual(state) {
     const button = this.shadowRoot.querySelector("#refresh");
     if (!button) return;
     const icon = button.querySelector("ha-icon");
-    const details = {
-      idle: ["mdi:refresh", "Обновить", "var(--primary-color, #03a9d9)"],
-      busy: ["mdi:refresh", "Обновление данных", "var(--primary-color, #03a9d9)"],
-      success: ["mdi:check", "Данные обновлены", "#43a047"],
-      error: ["mdi:alert-circle-outline", "Ошибка обновления", "#e53935"],
-    }[state] || ["mdi:refresh", "Обновить", "var(--primary-color, #03a9d9)"];
+    const [glyph, label] = {
+      idle: ["mdi:refresh", "Обновить"],
+      busy: ["mdi:refresh", "Обновление данных"],
+      success: ["mdi:check", "Запрос обновления выполнен"],
+      error: ["mdi:alert-circle-outline", "Не удалось обновить данные"],
+    }[state];
     button.classList.toggle("busy", state === "busy");
     button.classList.toggle("success", state === "success");
     button.classList.toggle("error", state === "error");
     button.disabled = state === "busy";
-    button.setAttribute("aria-label", details[1]);
+    button.setAttribute("aria-label", label);
     button.setAttribute("aria-busy", String(state === "busy"));
-    button.style.color = details[2];
-    if (icon) icon.setAttribute("icon", details[0]);
+    if (icon.getAttribute("icon") !== glyph) icon.setAttribute("icon", glyph);
+    const toast = this.shadowRoot.querySelector(".panel-toast");
+    const announcement = state === "success" || state === "error" ? label : "";
+    if (toast.textContent !== announcement) toast.textContent = announcement;
+    toast.classList.toggle("visible", state === "error");
   }
 
   _delay(milliseconds) {
@@ -859,17 +892,11 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
   }
 
   async _refresh() {
-    if (this._refreshing) return false;
+    if (this._refreshing || !this.isConnected) return false;
     if (this._refreshResultTimer !== null) {
       window.clearTimeout(this._refreshResultTimer);
       this._refreshResultTimer = null;
     }
-    if (this._toastTimer !== null) {
-      window.clearTimeout(this._toastTimer);
-      this._toastTimer = null;
-    }
-    const previousToast = this.shadowRoot.querySelector(".panel-toast");
-    if (previousToast) previousToast.classList.remove("visible");
     const token = ++this._refreshToken;
     this._refreshing = true;
     this._setRefreshVisual("busy");
@@ -882,14 +909,13 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       if (!entities.length || !this._hass || typeof this._hass.callService !== "function") {
         throw new Error("Home Assistant refresh service unavailable");
       }
-      await this._hass.callService("homeassistant", "update_entity", { entity_id: entities });
-      if (this._filterBusy) throw new Error("Дождитесь завершения записи");
-      await this._loadFilters();
-      if (!this._filterData) throw new Error("Не удалось получить журнал водоподготовки");
-      success = true;
+      const result = await this._hass.callService("homeassistant", "update_entity", { entity_id: entities });
+      if (token !== this._refreshToken) return false;
+      if (result !== false) success = await this._loadFilters();
     } catch (_error) {
       success = false;
     }
+    if (token !== this._refreshToken) return false;
     const elapsed = (typeof performance !== "undefined" && performance.now
       ? performance.now()
       : Date.now()) - startedAt;
@@ -897,8 +923,6 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     if (token !== this._refreshToken || !this.isConnected) return success;
     this._refreshing = false;
     this._setRefreshVisual(success ? "success" : "error");
-    if (!success) this._showToast("Обновить данные не удалось");
-    this._queuePatch();
     this._refreshResultTimer = window.setTimeout(() => {
       if (token !== this._refreshToken) return;
       this._refreshResultTimer = null;
@@ -907,17 +931,6 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     return success;
   }
 
-  _showToast(message) {
-    const toast = this.shadowRoot.querySelector(".panel-toast");
-    if (!toast) return;
-    if (this._toastTimer !== null) window.clearTimeout(this._toastTimer);
-    toast.textContent = message;
-    toast.classList.add("visible");
-    this._toastTimer = window.setTimeout(() => {
-      this._toastTimer = null;
-      toast.classList.remove("visible");
-    }, 1400);
-  }
 }
 
 if (!customElements.get("nikas-water-treatment-panel")) {

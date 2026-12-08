@@ -38,13 +38,27 @@ window.fixtureHass={locale:{language:'ru'},user:{is_admin:true},connection:{conn
 callWS:async message=>{
   window.requests.push(structuredClone(message));
   if(!message.action)return structuredClone(window.fixture);
-  if(message.action!=='salt_regeneration')throw new Error('Unexpected write in regeneration date test');
   if(message.revision!==window.fixture.revision)throw new Error('Настройки изменились');
+  const salt=window.fixture.settings.salt;
+  if(message.action==='salt_cleanup_regenerations'){
+    const duplicatedDate=window.fixture.regeneration_duplicates[0];
+    salt.history.splice(salt.history.findLastIndex(event=>event.action==='regeneration'&&event.date===duplicatedDate),1);
+    salt.regenerations--;
+    window.fixture.salt_status.estimated_remaining_kg=2;
+    window.fixture.regeneration_duplicates=[];
+    window.fixture.revision++;
+    return structuredClone(window.fixture);
+  }
+  if(message.action!=='salt_regeneration')throw new Error('Unexpected write in regeneration date test');
   if(window.pendingWrite)await window.pendingWrite;
   // Acknowledge only the event under test. Salt arithmetic is tested in Python.
-  const event=message.payload,salt=window.fixture.settings.salt;
-  salt.history.push({action:'regeneration',date:event.date,result:event.result,salt_kg:event.salt_kg,
-    estimated_salt_kg:event.salt_kg==null?salt.dose:null,water_m3:event.water_m3,refill_l:event.refill_l});
+  const event=message.payload;
+  const record={action:'regeneration',date:event.date,result:event.result,salt_kg:event.salt_kg,
+    estimated_salt_kg:event.salt_kg==null?salt.dose:null,water_m3:event.water_m3,refill_l:event.refill_l};
+  if(salt.history.some(item=>JSON.stringify(item)===JSON.stringify(record))){
+    throw new Error('Такая регенерация за выбранную дату уже записана');
+  }
+  salt.history.push(record);
   salt.regenerations++;
   window.fixture.revision++;
   return structuredClone(window.fixture);
@@ -215,9 +229,55 @@ try{
   }
   assert.equal((await writes()).length,2,'Only the two valid, explicitly saved cycles reach the API');
   assert.equal(await page.evaluate(()=>requests.some(message=>message.action&&message.action!=='salt_regeneration')),false,'No unrelated journal changes');
+  console.log('PASS date/label fit at 320/390px in light/dark; the two intended cycles were saved');
+
+  await page.setViewportSize({width:320,height:844});
+  await date.fill('2026-11-05');
+  await by('#cycle-completed').check();
+  await save.click();
+  await page.waitForFunction(()=>!panel._filterBusy&&panel.shadowRoot.querySelector('[data-cycle-message]').textContent.includes('уже записана'));
+  assert.equal(await date.inputValue(),'2026-11-05','A duplicate error preserves the selected date');
+  assert.equal(await by('#cycle-completed').isChecked(),true,'A duplicate error preserves the draft');
+
+  const cleanup=by('[data-filter-action="salt_cleanup_regenerations"]');
+  const cleanupWrites=()=>page.evaluate(()=>requests.filter(message=>message.action==='salt_cleanup_regenerations'));
+  await by('.page-softener summary').filter({hasText:'Настройки и история соли'}).click();
+  assert.equal(await cleanup.isDisabled(),true);
+  const previewRevision=await page.evaluate(async()=>{
+    const salt=fixture.settings.salt;
+    salt.history.push(structuredClone(salt.history.at(-1)));
+    salt.regenerations++;
+    fixture.salt_status.estimated_remaining_kg=1;
+    fixture.regeneration_duplicates=['2026-11-05'];
+    fixture.revision++;
+    await panel._loadFilters();
+    return fixture.revision;
+  });
+  assert.equal(await cleanup.isEnabled(),true);
+  assert.match(await by('[data-regeneration-duplicates]').innerText(),/1 \(05\.11\.2026\)/);
+  assert.equal(await cleanup.evaluate(node=>{
+    const {left,right}=node.getBoundingClientRect();
+    return left>=0&&right<=innerWidth;
+  }),true,'The cleanup button fits at 320px');
+  let promptText;
+  page.once('dialog',async dialog=>{promptText=dialog.message();await dialog.dismiss();});
+  await cleanup.click();
+  assert.match(promptText,/05\.11\.2026/);
+  assert.equal((await cleanupWrites()).length,0,'Cancelling confirmation makes no write');
+  page.once('dialog',dialog=>dialog.accept());
+  await cleanup.click();
+  await page.waitForFunction(()=>!panel._filterBusy&&panel.shadowRoot.querySelector('[data-regeneration-cleanup-message]').textContent.includes('удалены'));
+  assert.equal((await cleanupWrites()).length,1);
+  assert.equal((await cleanupWrites())[0].revision,previewRevision);
+  assert.equal(await cleanup.isDisabled(),true);
+  assert.equal(await by('[data-detail-value="stock-estimated"]').textContent(),'2 кг');
+  assert.equal(await by('[data-salt-history]').textContent().then(history=>history.split('05.11.2026').length-1),1);
+  assert.equal(await date.inputValue(),'2026-11-05');
+  assert.equal(await by('#cycle-completed').isChecked(),true);
+  console.log('PASS duplicate error, preview date, cancel, confirmed cleanup and updated balance without clearing drafts');
+
   assert.deepEqual(await page.evaluate(()=>serviceCalls),[],'No physical-device service commands');
   assert.deepEqual(errors,[],'No browser errors');
-  console.log('PASS date/label fit at 320/390px in light/dark; only the two intended mock journal writes occurred');
   console.log('Regeneration date browser acceptance PASS; screenshots:',output);
 }finally{
   await browser?.close();

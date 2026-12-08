@@ -199,11 +199,70 @@ class FilterStoreTests(unittest.IsolatedAsyncioTestCase):
         self.hass.data={'water_treatment':{'filters':self.manager}}
         errors=[]
         connection=SimpleNamespace(user=SimpleNamespace(is_admin=False),send_error=lambda *args:errors.append(args))
-        for action in ('salt_service','salt_regeneration','salt_remove','treatment_settings','treatment_gh','treatment_old_profile'):
+        for action in ('salt_service','salt_regeneration','salt_remove','salt_cleanup_regenerations',
+                       'treatment_settings','treatment_gh','treatment_old_profile'):
             await self.adapter.filters_command(self.hass,connection,{'id':1,'action':action})
-        self.assertEqual(len(errors),6)
+        self.assertEqual(len(errors),7)
         self.assertTrue(all(item[1]=='unauthorized' for item in errors))
         self.assertEqual(self.manager.revision,0)
+
+    async def test_duplicate_regeneration_is_rejected_after_reload_with_a_new_operation_id(self):
+        await self.manager.load()
+        await self.manager.mutate('salt_service', {'remaining_kg': 0, 'added_kg': 5}, 0)
+        cycle = {'completed': True, 'water_m3': 0.39}
+        saved = await self.manager.mutate('salt_regeneration', cycle, 1, operation_id='original')
+        reloaded = self.adapter.FilterStore(self.hass)
+        await reloaded.load()
+        retry = await reloaded.mutate('salt_regeneration', cycle, 1, operation_id='original')
+        self.assertEqual(retry, saved)
+
+        with self.assertRaisesRegex(ValueError, 'уже записана'):
+            await reloaded.mutate('salt_regeneration', cycle, 2, operation_id='another')
+
+        self.assertEqual(reloaded.snapshot(), saved)
+        self.assertNotIn('another', self.store.saved['operations'])
+        different = await reloaded.mutate('salt_regeneration', {**cycle, 'water_m3': 0.4}, 2)
+        self.assertEqual(different['settings']['salt']['regenerations'], 2)
+        self.assertEqual(different['regeneration_duplicates'], [])
+
+    async def test_duplicate_cleanup_commits_once_and_survives_reload(self):
+        await self.manager.load()
+        await self.manager.mutate('salt_service', {'remaining_kg': 0, 'added_kg': 3}, 0)
+        await self.manager.mutate('salt_regeneration', {'completed': True}, 1)
+        salt = self.store.saved['settings']['salt']
+        salt['history'].append(deepcopy(salt['history'][-1]))
+        salt.update(regenerations=2, estimated_kg=1)
+        old_history = deepcopy(salt['history'])
+        await self.manager.load()
+        journal_before = deepcopy(self.manager.envelope['notifications'])
+        self.assertEqual(self.manager.snapshot()['regeneration_duplicates'], ['2026-10-12'])
+        with self.assertRaisesRegex(ValueError, 'Обновите вкладку'):
+            await self.manager.mutate('salt_cleanup_regenerations', {}, 1)
+        self.store.fail = True
+        with self.assertRaises(OSError):
+            await self.manager.mutate('salt_cleanup_regenerations', {}, 2, operation_id='cleanup')
+        self.assertEqual(self.manager.data['salt']['history'], old_history)
+        self.assertEqual(self.manager.envelope['notifications'], journal_before)
+        self.assertEqual(self.manager.revision, 2)
+        self.store.fail = False
+
+        cleaned = await self.manager.mutate('salt_cleanup_regenerations', {}, 2, operation_id='cleanup')
+        journal_after_cleanup = deepcopy(self.store.saved['notifications'])
+        reloaded = self.adapter.FilterStore(self.hass)
+        await reloaded.load()
+        retry = await reloaded.mutate('salt_cleanup_regenerations', {}, 2, operation_id='cleanup')
+        no_op = await reloaded.mutate('salt_cleanup_regenerations', {}, 3)
+
+        self.assertEqual(retry, cleaned)
+        self.assertEqual(no_op, cleaned)
+        self.assertEqual(reloaded.envelope['notifications'], journal_after_cleanup)
+        self.assertEqual(journal_after_cleanup['evidence'], journal_before['evidence'])
+        self.assertEqual(journal_after_cleanup['salt_checks'], journal_before['salt_checks'])
+        self.assertEqual(cleaned['revision'], 3)
+        self.assertEqual(cleaned['regeneration_duplicates'], [])
+        self.assertEqual(cleaned['salt_status']['estimated_remaining_kg'], 2)
+        self.assertEqual(cleaned['settings']['salt']['regenerations'], 1)
+        self.assertEqual(cleaned['settings']['salt']['history_archive'][-1]['history'], old_history)
 
 class RetrospectiveStoreTests(unittest.IsolatedAsyncioTestCase):
     setUp = FilterStoreTests.setUp
