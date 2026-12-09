@@ -234,6 +234,7 @@ class FilterStoreTests(unittest.IsolatedAsyncioTestCase):
         salt.update(regenerations=2, estimated_kg=1)
         old_history = deepcopy(salt['history'])
         await self.manager.load()
+        journal_before = deepcopy(self.manager.envelope['notifications'])
         self.assertEqual(self.manager.snapshot()['regeneration_duplicates'], ['2026-10-12'])
         with self.assertRaisesRegex(ValueError, 'Обновите вкладку'):
             await self.manager.mutate('salt_cleanup_regenerations', {}, 1)
@@ -241,10 +242,12 @@ class FilterStoreTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(OSError):
             await self.manager.mutate('salt_cleanup_regenerations', {}, 2, operation_id='cleanup')
         self.assertEqual(self.manager.data['salt']['history'], old_history)
+        self.assertEqual(self.manager.envelope['notifications'], journal_before)
         self.assertEqual(self.manager.revision, 2)
         self.store.fail = False
 
         cleaned = await self.manager.mutate('salt_cleanup_regenerations', {}, 2, operation_id='cleanup')
+        journal_after_cleanup = deepcopy(self.store.saved['notifications'])
         reloaded = self.adapter.FilterStore(self.hass)
         await reloaded.load()
         retry = await reloaded.mutate('salt_cleanup_regenerations', {}, 2, operation_id='cleanup')
@@ -252,6 +255,9 @@ class FilterStoreTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(retry, cleaned)
         self.assertEqual(no_op, cleaned)
+        self.assertEqual(reloaded.envelope['notifications'], journal_after_cleanup)
+        self.assertEqual(journal_after_cleanup['evidence'], journal_before['evidence'])
+        self.assertEqual(journal_after_cleanup['salt_checks'], journal_before['salt_checks'])
         self.assertEqual(cleaned['revision'], 3)
         self.assertEqual(cleaned['regeneration_duplicates'], [])
         self.assertEqual(cleaned['salt_status']['estimated_remaining_kg'], 2)

@@ -1,8 +1,8 @@
 # Publication state
 
-Published baseline, checked on 2026-11-08: [0.2.0-beta006](https://github.com/NikaSir/ha-water-treatment/releases/tag/0.2.0-beta006), published at 09:08:33 UTC. Its tag targets merged `main` commit `c75c5236c809cd1ac1de393cd56af3b30f417cf2` ([PR #7](https://github.com/NikaSir/ha-water-treatment/pull/7)).
+Published prerelease: [0.2.0-beta010](https://github.com/NikaSir/ha-water-treatment/releases/tag/0.2.0-beta010). It adds duplicate regeneration cleanup with an archived copy of the previous journal.
 
-Prepared version: `0.2.0-beta007`, declared in `custom_components/water_treatment/manifest.json`. This branch prepares the changes for review; no release/tag or live HA installation is performed here.
+Prepared draft: `0.2.0-beta011`, declared in `custom_components/water_treatment/manifest.json`. It carries the optional notification producer onto the published baseline. To deliver notifications, test with a separately installed `nikas_notifications` 0.1.0-beta001 centre. Live installation and publication require separate approval.
 
 Beta007 adds an independent regeneration date beside the completed-cycle form.
 Retrospective cycles after the last recorded tank service rebuild the salt stock
@@ -18,6 +18,20 @@ Published beta004 added individual BARRIER resource bars; beta005 added durable 
 Merging the version change into `main` triggers `.github/workflows/publish.yml`, which validates and publishes a matching release automatically. Merge/publication therefore requires the user's release instruction. HACS validation and actual installation are separate evidence; this branch alone is not an update delivered to a device.
 
 ## Verification record
+
+### Beta011 — 2026-12-08
+
+All 110 Water Treatment Python tests pass on Python 3.14 and Home Assistant
+2026.11.0. The duplicate-cleanup test confirms a failed save, retry and no-op
+preserve the intended journal state without changing maintenance evidence.
+All four Chromium suites pass on the production bundle, including the duplicate
+preview, cancel, confirmed cleanup and recalculated stock.
+
+Eighteen additional tests pass against the separate `nikas_notifications`
+0.1.0-beta001 pilot in an isolated Home Assistant runtime. The badge count stays
+at three after acknowledgement and drops to two after a recorded replacement.
+The tests also replay 301 transitions in three packets with one final summary.
+The delivery sink is a test service.
 
 ### Beta007 — 2026-11-08
 

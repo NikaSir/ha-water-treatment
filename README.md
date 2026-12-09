@@ -2,7 +2,7 @@
 
 <img src="custom_components/water_treatment/brand/icon.png" alt="Водоподготовка" width="72" height="72">
 
-Самостоятельная панель **«Водоподготовка»**: фильтры, умягчитель «Ёлка», соль, регенерации и GH. Выделена из [ha-water-accounting](https://github.com/NikaSir/ha-water-accounting) с сохранением расчётов и данных. Подготовленная версия **0.2.0-beta010**. Предыдущий предрелиз — [0.2.0-beta009](https://github.com/NikaSir/ha-water-treatment/releases/tag/0.2.0-beta009). Минимальная заявленная версия Home Assistant — **2026.10.4**.
+Самостоятельная панель **«Водоподготовка»**: фильтры, умягчитель «Ёлка», соль, регенерации и GH. Выделена из [ha-water-accounting](https://github.com/NikaSir/ha-water-accounting) с сохранением расчётов и данных. Подготовленная версия **0.2.0-beta011**. Опубликованный предрелиз — [0.2.0-beta010](https://github.com/NikaSir/ha-water-treatment/releases/tag/0.2.0-beta010). Минимальная заявленная версия Home Assistant — **2026.10.4**.
 
 | Вкладка | Назначение |
 |---|---|
