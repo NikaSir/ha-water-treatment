@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change, async_track_time_interval
 from homeassistant.util import dt as dt_util
 from uuid import uuid4
@@ -40,15 +40,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     publisher = NotificationPublisher(hass, manager, entry.entry_id, session, runtime)
     manager.publisher = publisher
     hass.data[DOMAIN]['notification_publisher'] = publisher
+    # HA dispatches ordinary synchronous listeners to its executor. Keep
+    # all calls to the loop-only publisher on the event loop.
+    @callback
+    def scheduled(_event):
+        publisher.schedule()
+
+    @callback
     def changed(event):
         source = event.data.get('source') if hasattr(event, 'data') else None
         if source is None or source == publisher.source:
             publisher.schedule(reconnect=True)
     publisher.unsubscribers.extend([
         async_track_state_change_event(hass, [ENTITY_MAP['drinking_total'],
-            'sensor.schetchik_vody_svd_20_0020989_obnovleno'], publisher.schedule),
-        async_track_time_change(hass, publisher.schedule, hour=0, minute=0, second=0),
-        async_track_time_interval(hass, publisher.schedule, timedelta(minutes=1)),
+            'sensor.schetchik_vody_svd_20_0020989_obnovleno'], scheduled),
+        async_track_time_change(hass, scheduled, hour=0, minute=0, second=0),
+        async_track_time_interval(hass, scheduled, timedelta(minutes=1)),
         hass.bus.async_listen('nikas_notifications_ready', changed),
         hass.bus.async_listen('nikas_notifications_reconcile', changed),
     ])
