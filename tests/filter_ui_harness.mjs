@@ -611,3 +611,27 @@ test('salt now control is disabled and cleared for a historical date',()=>{
   assert.equal(now.disabled,true);assert.equal(now.checked,false);
   date.value='2026-11-05';p._syncSaltNow();assert.equal(now.disabled,false);
 });
+
+test('historical salt check passes explicit time, never current-time confirmation',async()=>{
+  const p=fixture();let sent;
+  p._filterData={revision:3,today:'2026-11-05'};
+  for(const [id,value] of Object.entries({'salt-level':'enough','salt-check-date':'2026-11-04','salt-check-time':'13:05'})) {
+    const node=new NodeMock();node.value=value;p.shadowRoot.nodes.set('#'+id,node);
+  }
+  const now=new NodeMock();now.checked=true;p.shadowRoot.nodes.set('#salt-check-now',now);
+  p._syncSaltNow();
+  p._hass={callWS:async msg=>{sent=msg;return {revision:4};}};
+  await p._filterAction({dataset:{filterAction:'salt_check'},disabled:false});
+  assert.equal(sent.payload.performed_now,false);
+  assert.equal(sent.payload.time,'13:05');
+});
+
+test('GH and regeneration send the selected historical time',async()=>{
+  for (const [action,id] of [['treatment_gh','gh-time'],['salt_regeneration','cycle-time']]) {
+    const p=treatmentFixture();let sent;
+    const node=new NodeMock();node.value='11:25';p.shadowRoot.nodes.set('#'+id,node);
+    p._hass.callWS=async msg=>{sent=msg;return saltSnapshot(4);};
+    await p._filterAction({dataset:{filterAction:action},disabled:false});
+    assert.equal(sent.payload.time,'11:25');
+  }
+});

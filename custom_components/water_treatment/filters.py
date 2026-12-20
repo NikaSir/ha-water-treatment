@@ -17,6 +17,7 @@ from .treatment_model import treatment_defaults, treatment_action, treatment_sta
 from .filter_model import CARTRIDGES, defaults, softening_basis, status, update_settings
 from .migration import assert_no_legacy_writer, load_envelope
 from .journal_storage import JournalStore as Store
+from .maintenance_time import maintenance_instant
 from .notification_model import initial_state, capture, evaluate, late_replacement
 
 
@@ -114,11 +115,17 @@ class FilterStore:
             if revision != self.revision:
                 raise ValueError('Настройки изменились на другом устройстве. Обновите вкладку.')
             data = deepcopy(self.data)
+            now = dt_util.now()
+            # Keep original request unchanged for idempotent retries.
+            event_payload = {key: value for key, value in payload.items() if key != 'performed_at'}
+            if action in ('salt_check', 'salt_topup', 'salt_service', 'salt_remove',
+                          'salt_regeneration', 'treatment_gh'):
+                stamp = (payload.get('date') or now.date().isoformat())
+                instant = maintenance_instant(payload, stamp, now, default_now=action != 'salt_regeneration' and not payload.get('date'))
+                if instant is not None:
+                    event_payload['performed_at'] = instant
             if action.startswith('salt_'):
-                data['salt'] = salt_action(data['salt'], action[5:], payload, dt_util.now().date())
-                if (action == 'salt_check' and payload.get('performed_now') is True
-                        and data['salt']['history'][-1]['date'] == dt_util.now().date().isoformat()):
-                    data['salt']['history'][-1]['performed_at'] = dt_util.now().isoformat()
+                data['salt'] = salt_action(data['salt'], action[5:], event_payload, now.date())
                 if action == 'salt_cleanup_regenerations' and data['salt'] == self.data['salt']:
                     return self.snapshot()
             elif action.startswith('treatment_'):
@@ -128,7 +135,21 @@ class FilterStore:
                     raise ValueError('Неверный признак применения жёсткости')
                 if apply and (kind != 'gh' or payload.get('point') != 'softener'):
                     raise ValueError('Для БАРЬЕР используйте пробу на выходе умягчителя')
-                data['treatment'] = treatment_action(data['treatment'], kind, payload, dt_util.now().date())
+                data['treatment'] = treatment_action(data['treatment'], kind, event_payload, now.date())
+                if kind == 'settings' and 'resin_replaced' in payload:
+                    if payload['resin_replaced']:
+                        instant = maintenance_instant({'time': payload.get('resin_time')}, payload['resin_replaced'], now)
+                        previous = self.data['treatment']
+                        if previous.get('resin_replaced') == payload['resin_replaced'] and (
+                                'resin_time' not in payload or (previous.get('resin_performed_at') and
+                                payload.get('resin_time') == previous['resin_performed_at'][11:16])):
+                            instant = previous.get('resin_performed_at')
+                        if instant:
+                            data['treatment']['resin_performed_at'] = instant
+                        else:
+                            data['treatment'].pop('resin_performed_at', None)
+                    else:
+                        data['treatment'].pop('resin_performed_at', None)
                 if apply:
                     data = update_settings(data, {'hardness': data['treatment']['gh_history'][-1]['zh']})
                 if kind == 'old_profile':
@@ -139,11 +160,21 @@ class FilterStore:
                 key = payload.get('filter')
                 if key not in ('main', *CARTRIDGES):
                     raise ValueError('Неизвестный картридж')
-                installed = payload.get('date') or dt_util.now().date().isoformat()
-                if date.fromisoformat(installed) > dt_util.now().date():
+                installed = payload.get('date') or now.date().isoformat()
+                if date.fromisoformat(installed) > now.date():
                     raise ValueError('Дата замены не может быть в будущем')
                 config = data['main'] if key == 'main' else data['cartridges'][key]
+                instant = maintenance_instant(payload, installed, now, default_now=action == 'replace' and not payload.get('date'))
+                # Saving the same legacy date without a time field must not erase known time.
+                if action == 'record' and config.get('date') == installed and (
+                        ('time' not in payload and not instant) or (config.get('performed_at') and
+                        payload.get('time') == config['performed_at'][11:16])):
+                    instant = config.get('performed_at')
                 config['date'] = installed
+                if instant:
+                    config['performed_at'] = instant
+                else:
+                    config.pop('performed_at', None)
                 if key == 'main':
                     baseline = self.meter() if action == 'replace' else payload.get('baseline')
                     if baseline is None:
@@ -164,7 +195,6 @@ class FilterStore:
             revision_next = self.revision + 1
             envelope = deepcopy(self.envelope)
             envelope.update(settings=data, revision=revision_next)
-            now = dt_util.now()
             journal = deepcopy(envelope.get('notifications') or initial_state())
             journal = self.notification_evaluate(journal, self.data, self.revision, now)
             journal = capture(journal, action, payload, data, revision_next, operation_id, now, now.date())

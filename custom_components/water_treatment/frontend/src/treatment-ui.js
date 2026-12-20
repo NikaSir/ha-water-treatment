@@ -1,12 +1,12 @@
 /* Manual treatment records; compiled into the autonomous panel, no runtime imports. */
 const WATER_FILTER_SETTING_IDS = ['filter-profile','filter-volume','filter-months','filter-mode','filter-people','filter-hardness','filter-auto','months-ferrostop','months-softening','months-postcarbon'];
-const WATER_TREATMENT_SETTING_IDS = ['treatment-resin','treatment-resin-basis','treatment-cycle','treatment-cycle-basis','treatment-max-days','treatment-backwash','treatment-brine','treatment-refill','treatment-rinse','treatment-daily','treatment-resin-year','treatment-resin-date'];
+const WATER_TREATMENT_SETTING_IDS = ['treatment-resin','treatment-resin-basis','treatment-cycle','treatment-cycle-basis','treatment-max-days','treatment-backwash','treatment-brine','treatment-refill','treatment-rinse','treatment-daily','treatment-resin-year','treatment-resin-date','treatment-resin-time'];
 const WATER_EVENT_RESETS = {
-  salt_check: {'salt-check-now':false},
-  salt_service: {'salt-remaining':'','salt-added':'','salt-removed':'','salt-refill-l':''},
-  salt_remove: {'salt-remove-kg':''},
-  salt_regeneration: {'cycle-salt':'','cycle-water':'','cycle-refill':'','cycle-result':'unverified','cycle-completed':false},
-  treatment_gh: {'gh-drops':'','gh-apply':false},
+  salt_check: {'salt-check-now':false,'salt-check-time':''},
+  salt_service: {'salt-event-time':'','salt-event-now':false,'salt-remaining':'','salt-added':'','salt-removed':'','salt-refill-l':''},
+  salt_remove: {'salt-remove-kg':'','salt-event-time':'','salt-event-now':false},
+  salt_regeneration: {'cycle-time':'','cycle-salt':'','cycle-water':'','cycle-refill':'','cycle-result':'unverified','cycle-completed':false},
+  treatment_gh: {'gh-time':'','gh-now':false,'gh-drops':'','gh-apply':false},
 };
 
 function waterDraftSection(id) {
@@ -17,7 +17,7 @@ function waterDraftSection(id) {
 
 function waterSettingsFingerprint(settings, action) {
   if (!settings) return null;
-  if (action === 'treatment_settings') return JSON.stringify([settings.treatment?.profile,settings.treatment?.resin_since_year,settings.treatment?.resin_replaced]);
+  if (action === 'treatment_settings') return JSON.stringify([settings.treatment?.profile,settings.treatment?.resin_since_year,settings.treatment?.resin_replaced,settings.treatment?.resin_performed_at]);
   if (action === 'salt_settings') return JSON.stringify([settings.salt?.dose,settings.salt?.dose_basis,settings.salt?.check_days]);
   if (action === 'settings') return JSON.stringify([settings.people,settings.hardness,settings.softening_auto,
     settings.main?.profile,settings.main?.volume,settings.main?.months,settings.main?.mode,
@@ -29,10 +29,10 @@ function waterFilterFillIds(action, payload) {
   let ids=Object.keys(WATER_EVENT_RESETS[action] || {});
   if (action === 'settings') ids=WATER_FILTER_SETTING_IDS;
   if (action === 'treatment_settings') ids=WATER_TREATMENT_SETTING_IDS;
-  if (action === 'treatment_old_profile') ids=[...WATER_TREATMENT_SETTING_IDS.filter(id=>!['treatment-resin-year','treatment-resin-date'].includes(id)),'salt-dose','salt-dose-basis'];
+  if (action === 'treatment_old_profile') ids=[...WATER_TREATMENT_SETTING_IDS.filter(id=>!['treatment-resin-year','treatment-resin-date','treatment-resin-time'].includes(id)),'salt-dose','salt-dose-basis'];
   if (action === 'salt_settings') ids=['salt-days','salt-dose','salt-dose-basis'];
-  if (action === 'salt_check') ids=['salt-level','salt-check-date','salt-check-now'];
-  if (action === 'record' || action === 'replace') ids=['date-'+payload.filter, ...(payload.filter === 'main' ? ['baseline-main'] : [])];
+  if (action === 'salt_check') ids=['salt-level','salt-check-date','salt-check-now','salt-check-time'];
+  if (action === 'record' || action === 'replace') ids=['date-'+payload.filter,'time-'+payload.filter, ...(payload.filter === 'main' ? ['baseline-main'] : [])];
   if (action === 'treatment_gh' && payload.apply_to_filter) ids=[...ids,'filter-hardness','months-softening'];
   return new Set(ids);
 }
@@ -69,6 +69,17 @@ function waterRecordedDate(value) {
     ? value.split('-').reverse().join('.') : 'Не записана';
 }
 
+// Preserve the wall-clock time in the HA zone, not the browser zone.
+function waterRecordedTime(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
+    ? value.slice(11,16) : '';
+}
+
+function waterRecordedDateTime(date, instant) {
+  const time = waterRecordedTime(instant);
+  return waterRecordedDate(date) + (time ? ' ' + time : '');
+}
+
 function waterGhHistoryMarkup() {
   return '<section class="gh-history-section" aria-label="Последние измерения GH"><h3>Последние измерения</h3>'
     + '<p data-gh-empty>Измерений пока нет</p><ol class="gh-history-list" data-gh-history>'
@@ -92,9 +103,9 @@ function paintWaterGhHistory(panel, items, emptyText = 'Измерений по�
     if (row && row.hidden !== !item) row.hidden = !item;
     if (!item) continue;
     const set = (name, value) => panel._setText('[data-gh-' + name + '="' + index + '"]', value);
-    set('date', waterRecordedDate(item.date));
+    set('date', waterRecordedDateTime(item.date,item.performed_at));
     const time = panel.shadowRoot.querySelector('[data-gh-date="' + index + '"]');
-    if (time && time.dateTime !== item.date) time.dateTime = item.date;
+    if (time && time.dateTime !== (item.performed_at || item.date)) time.dateTime = item.performed_at || item.date;
     set('point', points[item.point] || 'Точка не указана');
     set('sample', item.sample_ml != null ? 'Проба ' + waterCompactNumber(item.sample_ml) + ' мл' : '');
     set('drops', waterCompactNumber(item.drops, 0) + ' кап.');
@@ -111,7 +122,8 @@ function waterSaltLedgerMarkup() {
     + '<p data-salt-coverage-note>Для оценки нужен известный начальный запас.</p></details></section>'
     + '<details><summary>Остаток, очистка бака и регенерации</summary>'
     + '<p>События вводятся вручную. Сброс объёма на дисплее не подтверждает успешную регенерацию.</p>'
-    + '<div class="filter-form">' + waterInput('salt-event-date', 'Дата обслуживания или удаления соли', 'date') + '</div>'
+    + '<div class="filter-form">' + waterInput('salt-event-date', 'Дата обслуживания или удаления соли', 'date') + waterInput('salt-event-time', 'Время (если известно)', 'time')
+    + '<label class="filter-checkbox"><input type="checkbox" id="salt-event-now"><span>Выполнено сейчас</span></label></div>'
     + '<h3>Бак обслужен</h3><p>Новый запас = оставлено после очистки + добавлено. Прежний запас не прибавляется.</p>'
     + '<div class="filter-form">'
     + waterInput('salt-remaining', 'Оставлено после очистки, кг', 'number', 'min="0" max="100" step="0.1"')
@@ -124,6 +136,7 @@ function waterSaltLedgerMarkup() {
     + '<button type="button" data-filter-action="salt_remove">Записать удаление соли</button>'
     + '<h3>Полный цикл завершён</h3><div class="filter-form">'
     + waterInput('cycle-date', 'Дата регенерации', 'date', 'required aria-describedby="cycle-date-hint"')
+    + waterInput('cycle-time', 'Время завершения (если известно)', 'time')
     + '<p id="cycle-date-hint">Можно записать прошедший цикл — не раньше последнего записанного обслуживания бака.</p>'
     + waterInput('cycle-salt', 'Соль за этот цикл, кг — если измерено', 'number', 'min="0" max="20" step="0.1"')
     + waterInput('cycle-water', 'Вода на регенерацию, м³ — если измерено', 'number', 'min="0" max="10" step="0.001"')
@@ -156,7 +169,7 @@ function waterSoftenerMarkup() {
     + waterInput('treatment-rinse', 'Быстрая промывка, мин', 'number', 'min="0" max="300" step="0.1"')
     + waterInput('treatment-daily', 'Хозяйственный расход без регенераций, м³/сут — для сценария', 'number', 'min="0.001" max="100" step="0.001"')
     + waterInput('treatment-resin-year', 'Смола эксплуатируется с года — если известен', 'number', 'min="1900" max="2100" step="1"')
-    + waterInput('treatment-resin-date', 'Последняя замена смолы — если была', 'date') + '</div>'
+    + waterInput('treatment-resin-date', 'Последняя замена смолы — если была', 'date') + waterInput('treatment-resin-time', 'Время замены (если известно)', 'time') + '</div>'
     + '<button type="button" data-filter-action="treatment_settings">Сохранить параметры учёта</button>'
     + '<p>8 л и 1 кг/цикл предварительны. 1,20 м³ — временно заданный объём, не измеренная ёмкость смолы. Одна минута наполнения не доказывает расход соли. Максимальный интервал и напоминание проверить соль — разные параметры.</p></details></section>'
     ;
@@ -166,7 +179,8 @@ function waterQualityMarkup() {
   return '<section class="card filter-settings"><h2>Жёсткость — журнал GH</h2>'
     + '<p>НИЛПА, проба 5 мл: 1 капля = 1 °dGH; °Ж = °dGH × 0,3566. Шаг результата — около 0,36 °Ж; возле 5 °Ж желательно повторить замер.</p>'
     + '<p data-gh-message role="status" aria-live="polite"></p><div class="filter-form">'
-    + waterInput('gh-date', 'Дата пробы', 'date')
+    + waterInput('gh-date', 'Дата пробы', 'date') + waterInput('gh-time', 'Время пробы (если известно)', 'time')
+    + '<label class="filter-checkbox"><input type="checkbox" id="gh-now" checked><span>Проба выполнена сейчас</span></label>'
     + '<label>Точка отбора<select id="gh-point"><option value="softener">После Ёлки / вход БАРЬЕР</option>'
     + '<option value="mains">Водопровод до Ёлки</option><option value="barrier">После БАРЬЕР</option></select></label>'
     + waterInput('gh-drops', 'Капли в пробе 5 мл', 'number', 'min="1" max="100" step="1"')
@@ -188,17 +202,19 @@ function waterTreatmentPayload(root, action) {
     return result;
   };
   const date = value('salt-event-date');
+  const timed = (id, nowId) => value(id) ? {time:value(id)}
+    : root.querySelector('#' + nowId)?.checked ? {performed_now:true} : {};
   if (action === 'salt_service') {
-    const payload = {date, remaining_kg:n('salt-remaining',true),added_kg:n('salt-added',true),removed_kg:n('salt-removed'),refill_l:n('salt-refill-l')};
+    const payload = {date, ...timed('salt-event-time','salt-event-now'), remaining_kg:n('salt-remaining',true),added_kg:n('salt-added',true),removed_kg:n('salt-removed'),refill_l:n('salt-refill-l')};
     return window.confirm('Записать обслуживание? Новый учтённый запас будет равен оставленной и добавленной соли.') ? payload : null;
   }
-  if (action === 'salt_remove') return {date,kg:n('salt-remove-kg',true)};
+  if (action === 'salt_remove') return {date,...timed('salt-event-time','salt-event-now'),kg:n('salt-remove-kg',true)};
   if (action === 'salt_regeneration') {
     const cycleDate = root.querySelector('#cycle-date');
     if (!cycleDate?.value) throw new Error('Укажите дату регенерации');
     if (!cycleDate.reportValidity()) throw new Error('Проверьте дату регенерации: от последнего обслуживания бака до сегодняшнего дня');
     if (!root.querySelector('#cycle-completed')?.checked) throw new Error('Подтвердите завершение полного цикла');
-    return {date:cycleDate.value,completed:true,result:value('cycle-result'),salt_kg:n('cycle-salt'),water_m3:n('cycle-water'),refill_l:n('cycle-refill')};
+    return {date:cycleDate.value,...timed('cycle-time'),completed:true,result:value('cycle-result'),salt_kg:n('cycle-salt'),water_m3:n('cycle-water'),refill_l:n('cycle-refill')};
   }
   if (action === 'treatment_old_profile') {
     return window.confirm('Применить предварительные 8 л смолы, 1 кг соли и 1,20 м³? Настройки профиля будут заменены; события останутся.') ? {} : null;
@@ -206,17 +222,18 @@ function waterTreatmentPayload(root, action) {
   if (action === 'treatment_gh') {
     const point=value('gh-point');const apply=!!root.querySelector('#gh-apply')?.checked;
     if (apply && point !== 'softener') throw new Error('Для БАРЬЕР используйте пробу на выходе умягчителя');
-    return {date:value('gh-date'),point,drops:n('gh-drops',true),sample_ml:5,apply_to_filter:apply};
+    return {date:value('gh-date'),...timed('gh-time','gh-now'),point,drops:n('gh-drops',true),sample_ml:5,apply_to_filter:apply};
   }
   const payload = {resin_basis:value('treatment-resin-basis'),cycle_basis:value('treatment-cycle-basis'),
     daily_service_m3:n('treatment-daily'),resin_since_year:n('treatment-resin-year'),resin_replaced:value('treatment-resin-date') || null};
+  if (root.querySelector('#treatment-resin-time')) payload.resin_time=value('treatment-resin-time');
   for (const [key,id] of Object.entries({resin_l:'treatment-resin',cycle_m3:'treatment-cycle',max_days:'treatment-max-days',
     backwash_min:'treatment-backwash',brine_min:'treatment-brine',refill_min:'treatment-refill',fast_rinse_min:'treatment-rinse'})) payload[key]=n(id,true);
   return payload;
 }
 
 function waterSaltEventText(item) {
-  const prefix=item.date.split('-').reverse().join('.') + ': ';
+  const prefix=waterRecordedDateTime(item.date,item.performed_at) + ': ';
   if (item.action === 'topup') return prefix + 'досыпано ' + item.kg + ' кг';
   if (item.action === 'check') return prefix + 'проверка — ' + {enough:'достаточно',low:'мало',empty:'нет соли'}[item.level];
   if (item.action === 'service') return prefix + 'бак обслужен; оставлено ' + item.remaining_kg + ', добавлено ' + item.added_kg + ' кг'
@@ -262,10 +279,23 @@ function paintWaterTreatment(panel, fill, guard) {
   paintWaterDetail(panel, 'profile-stages', value(data.treatment_status.stage_minutes, 'мин'), 'Плюс переключения');
   panel._setText('[data-treatment-codes]', [profile.volume_unit, profile.backwash_mode, profile.signal].filter(Boolean).join(' · '));
   paintWaterGhHistory(panel, data.treatment_status.latest_gh);
+  syncWaterEventNow(panel);
   if (!fill) return;
   const values={'treatment-resin':profile.resin_l,'treatment-resin-basis':profile.resin_basis,'treatment-cycle':profile.cycle_m3,'treatment-cycle-basis':profile.cycle_basis,
     'treatment-max-days':profile.max_days,'treatment-backwash':profile.backwash_min,'treatment-brine':profile.brine_min,'treatment-refill':profile.refill_min,'treatment-rinse':profile.fast_rinse_min,
-    'treatment-daily':profile.daily_service_m3,'treatment-resin-year':treatment.resin_since_year,'treatment-resin-date':treatment.resin_replaced,'salt-dose-basis':salt.dose_basis};
+    'treatment-daily':profile.daily_service_m3,'treatment-resin-year':treatment.resin_since_year,'treatment-resin-date':treatment.resin_replaced,'salt-dose-basis':salt.dose_basis,'treatment-resin-time':waterRecordedTime(treatment.resin_performed_at)};
   for (const [id,value] of Object.entries(values)) panel._fillFilterControl(id,value,guard);
   for (const id of ['salt-event-date','gh-date']) {const node=panel.shadowRoot.querySelector('#'+id);if(node && !node.value)node.value=data.today;}
+  syncWaterEventNow(panel);
+}
+
+function syncWaterEventNow(panel) {
+  for (const prefix of ['salt-event','gh']) {
+    const date=panel.shadowRoot.querySelector('#'+prefix+'-date');
+    const time=panel.shadowRoot.querySelector('#'+prefix+'-time');
+    const now=panel.shadowRoot.querySelector('#'+prefix+'-now');
+    if (!date || !now) continue;
+    now.disabled = date.value !== panel._filterData?.today || !!time?.value;
+    if (now.disabled) now.checked=false;
+  }
 }

@@ -1,6 +1,6 @@
 {
   "name": "ha-water-treatment",
-  "version": "0.2.0-beta012",
+  "version": "0.2.0-beta013",
   "private": true,
   "type": "module",
   "scripts": {

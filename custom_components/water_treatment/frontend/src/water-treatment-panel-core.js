@@ -1,7 +1,7 @@
 /* NikaS Water Treatment — standalone manual-maintenance panel. */
 const TREATMENT_APP = Object.freeze({
   title: "Водоподготовка",
-  uiVersion: "0.2.0-beta012",
+  uiVersion: "0.2.0-beta013",
   preferredView: "overview",
   safeReturnRoute: "/home/overview",
   tabs: [
@@ -249,7 +249,8 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     });
     this.shadowRoot.addEventListener("change", (event) => {
       if (event.target && event.target.id) this._recordFilterEdit(event.target.id);
-      if (event.target.id === "salt-check-date") this._syncSaltNow();
+      if (["salt-check-date","salt-check-time"].includes(event.target.id)) this._syncSaltNow();
+      if (["salt-event-date","salt-event-time","gh-date","gh-time"].includes(event.target.id)) syncWaterEventNow(this);
       if (event.target.id === "filter-profile") {
         const profile = event.target.value;
         this.shadowRoot.querySelector("#filter-volume").value = profile === "wound" ? 200 : 100;
@@ -397,9 +398,9 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
           ...(key === 'main' ? [['used', 'После замены'], ['remaining', 'Остаток объёма'], ['percent', 'Ресурс по объёму']] : [])])
         + '<p data-filter-detail="' + key + '"></p>'
         + (key === 'softening' ? '<p data-softening-card-basis></p>' : '')
-        + '<div class="filter-form">' + input('date-' + key, 'Дата последней замены', 'date')
+        + '<div class="filter-form">' + input('date-' + key, 'Дата последней замены', 'date') + input('time-' + key, 'Время (если известно)', 'time')
         + (key === 'main' ? input('baseline-main', 'Показание при замене, м³', 'number', 'min="0" step="0.001"') : '')
-        + '</div><div class="filter-actions"><button type="button" data-filter-action="record" data-filter="' + key + '">Сохранить дату'
+        + '</div><div class="filter-actions"><button type="button" data-filter-action="record" data-filter="' + key + '">Сохранить дату и время'
         + '</button><button type="button" data-filter-action="replace" data-filter="' + key + '">Картридж заменён</button></div>'
         + '<p class="filter-feedback" data-filter-feedback="' + key + '" role="status" aria-live="polite"></p></section>').join('');
   }
@@ -506,7 +507,8 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       + '<label>Запас при проверке<select id="salt-level"><option value="enough">Достаточно</option>'
       + '<option value="low">Мало — досыпать</option><option value="empty">Соль закончилась</option></select></label>'
       + '<label>Дата проверки<input id="salt-check-date" type="date"></label>'
-      + '<label class="filter-checkbox"><input id="salt-check-now" type="checkbox"><span>Проверка выполнена сейчас (для сегодняшней даты)</span></label></div>'
+      + '<label>Время проверки (если известно)<input id="salt-check-time" type="time"></label>'
+      + '<label class="filter-checkbox"><input id="salt-check-now" type="checkbox" checked><span>Проверка выполнена сейчас (для сегодняшней даты)</span></label></div>'
       + '<div class="filter-actions"><button type="button" data-filter-action="salt_topup">Записать досыпку</button>'
       + '<button type="button" data-filter-action="salt_check">Запас проверен</button></div>'
       + '<p data-salt-message role="status" aria-live="polite">Введите массу и нажмите «Записать досыпку».</p>'
@@ -531,11 +533,14 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     if (!cfg || !state) return;
     const labels = {unknown:'Запас ещё не проверен',ok:'По последней проверке: достаточно',check:'Пора проверить соль',low:'Мало соли — досыпать',empty:'Соль закончилась — досыпать'};
     this._setText('[data-salt-status]',labels[state.state]);
-    paintWaterDetail(this, 'salt-checked', waterRecordedDate(cfg.last_checked));
+    const checked = [...cfg.history].reverse().find(item => item.action === 'check' && item.date === cfg.last_checked);
+    const added = [...cfg.history].reverse().find(item => item.date === cfg.last_added
+      && (item.action === 'topup' || (item.action === 'service' && item.added_kg > 0)));
+    paintWaterDetail(this, 'salt-checked', waterRecordedDateTime(cfg.last_checked, checked?.performed_at));
     paintWaterDetail(this, 'salt-next', state.days == null ? 'Нет данных'
       : state.days > 0 ? state.days + ' дн.' : state.days === 0 ? 'Сегодня' : 'Просрочена на ' + Math.abs(state.days) + ' дн.');
     paintWaterDetail(this, 'salt-added', cfg.last_added_kg == null ? 'Не записана' : waterCompactNumber(cfg.last_added_kg) + ' кг',
-      cfg.last_added ? waterRecordedDate(cfg.last_added) : '');
+      cfg.last_added ? waterRecordedDateTime(cfg.last_added, added?.performed_at) : '');
     const duplicates = this._filterData.regeneration_duplicates;
     this._setText('[data-regeneration-duplicates]', duplicates?.length
       ? 'Лишних записей: ' + duplicates.length + ' (' + [...new Set(duplicates)].map(waterRecordedDate).join(', ') + ').'
@@ -553,7 +558,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
     const date = this.shadowRoot.querySelector('#salt-check-date');
     const now = this.shadowRoot.querySelector('#salt-check-now');
     if (!date || !now) return;
-    now.disabled = !this._filterData?.today || date.value !== this._filterData.today;
+    now.disabled = !this._filterData?.today || date.value !== this._filterData.today || !!this.shadowRoot.querySelector('#salt-check-time')?.value;
     if (now.disabled) now.checked = false;
   }
 
@@ -619,9 +624,10 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       const values = { 'filter-profile': cfg.main.profile, 'filter-volume': cfg.main.volume,
         'filter-months': cfg.main.months, 'filter-mode': cfg.main.mode, 'filter-people': cfg.people,
         'filter-hardness': cfg.hardness, 'filter-auto': cfg.softening_auto ? 'auto' : 'manual',
-        'date-main': cfg.main.date, 'baseline-main': cfg.main.baseline };
+        'date-main': cfg.main.date, 'time-main':waterRecordedTime(cfg.main.performed_at), 'baseline-main': cfg.main.baseline };
       Object.entries(cfg.cartridges).forEach(([key, item]) => {
         values['date-' + key] = item.date;
+        values['time-' + key] = waterRecordedTime(item.performed_at);
         values['months-' + key] = item.months ?? null;
       });
       Object.entries(values).forEach(([id, value]) => this._fillFilterControl(id,value,guard));
@@ -699,6 +705,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
           if (!checkedDate.value || !checkedDate.reportValidity()) { feedback('Укажите дату проверки'); return; }
           payload.date = checkedDate.value;
           payload.performed_now = !!now?.checked && checkedDate.value === this._filterData?.today;
+          if (!payload.performed_now && value('salt-check-time')) payload.time=value('salt-check-time');
         }
       }
       const basis = root.querySelector('#salt-dose-basis');
@@ -721,6 +728,7 @@ class NikaSWaterTreatmentPanel extends HTMLElement {
       payload = { filter: button.dataset.filter };
       if (action === 'record') {
         payload.date = value('date-' + payload.filter);
+        if (root.querySelector('#time-' + payload.filter)) payload.time=value('time-' + payload.filter);
         if (!payload.date) { feedback('Укажите дату замены'); return; }
         if (payload.filter === 'main') {
           if (!value('baseline-main')) { feedback('Укажите показание при замене'); return; }

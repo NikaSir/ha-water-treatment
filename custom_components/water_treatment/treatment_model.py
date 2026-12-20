@@ -46,8 +46,11 @@ def gh_measurement(payload, today):
     if point not in ('mains', 'softener', 'barrier'):
         raise ValueError('Укажите точку отбора')
     drops = _number(payload.get('drops'), 1, 100, integer=True)
-    return {'date': _date(payload.get('date'), today), 'point': point,
+    result = {'date': _date(payload.get('date'), today), 'point': point,
             'sample_ml': 5, 'drops': drops, 'dgh': drops, 'zh': round(drops * DGH_TO_ZH, 4)}
+    if payload.get('performed_at'):
+        result['performed_at'] = payload['performed_at']
+    return result
 
 
 def treatment_action(current, action, payload, today):
