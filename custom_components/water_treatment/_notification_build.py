@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-FINGERPRINT = "2917eccbb9c092ea7fef516c9936cd08146aa670f5440c8bb77733a489467b24"
+FINGERPRINT = "13cddfb0d65fc5c4f5537d04979a8f5ea44d923a80abe993e67e5737c5a16123"
 VERSION = "0.2.0-beta013"
 FILES = {
   "__init__.py": "2e6b890b0ba4ac248d538f8a88b32d22d1c8912fb5664a1afd03aade9f068816",
@@ -16,6 +16,9 @@ FILES = {
   "const.py": "1d48bc8f2bb7eb90115efdc962f5665263856d4dd5f710f7521493b62eee412c",
   "filter_model.py": "9d30692a44bac917f0be350e4336b2d6317a1ed737a7ec947603f8047fad548d",
   "filters.py": "928922d9a9c28b2b9e89593024ccb587d7d5677b00901441f67036fc3b31a910",
+  "frontend/assets/barrier-three-stage.png": "dfb3b270dae8fa626edf73a86581966b3e257d16379f0bd3f905f4981edc77b1",
+  "frontend/assets/elka-cabinet.png": "26a16afd0a33c1260ed3590c4535493640453c42091ad6b392f417f336bfd982",
+  "frontend/assets/main-filter.png": "7e97e9c16ecc1f1112b0f9df454a7055021eb328bc4203e34da1e08aab96b8d9",
   "frontend/src/overview-model.js": "6421dcf9ab5348adba0d24cf53583952aab42aab06a8c426353858800525628c",
   "frontend/src/overview-ui.js": "5381a1fb519c05cd18d41ec58824bb8b9edea857c47c2ef2ee89bd0f4d23cff6",
   "frontend/src/softening-ui.js": "bf2c21cd2e1c49cf4547ab2d89fec6cfac8a4dbe905df02b0af04b33920f2e81",

@@ -50,7 +50,12 @@ class MaintenanceTimeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_check_order_and_future_rejected(self):
         await self.write('salt_check', {'level':'low','date':'2026-10-12','time':'10:00'})
+        await self.write('salt_topup', {'kg':5,'date':'2026-10-12','time':'10:30'})
+        self.assertEqual(self.manager.envelope['notifications']['observations']['softener']['state'], 'active')
         await self.write('salt_check', {'level':'enough','date':'2026-10-12','time':'11:00'})
+        observation = self.manager.envelope['notifications']['observations']['softener']
+        self.assertEqual(observation['state'], 'inactive')
+        self.assertEqual(observation['resolution']['kind'], 'salt_checked')
         proof = self.manager.envelope['notifications']['evidence']['softener']
         self.assertEqual(proof['performed_at'], '2026-10-12T11:00:00+03:00')
         self.assertEqual(proof['prior_low']['performed_at'], '2026-10-12T10:00:00+03:00')
