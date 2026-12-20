@@ -63,6 +63,21 @@ button:active {
   cursor: pointer;
 }
 
+/* Narrow-container typography: keep both version strings intact in WebKit,
+   without moving the canonical header controls or changing the shell kit. */
+@container nikas-panel (max-width: 400px) {
+  .app-header .nikas-shell__title {
+    padding-inline: 4px;
+  }
+  .app-header .nikas-shell__title strong {
+    font-size: clamp(18px, calc(100cqi * .057), 22px);
+  }
+  .app-header .nikas-shell__title small {
+    font-size: clamp(9px, calc((100cqi - 130px) * .05), 13px);
+    letter-spacing: -.15px;
+  }
+}
+
 .header-action.busy ha-icon {
   animation: wa-spin 0.9s linear infinite;
 }

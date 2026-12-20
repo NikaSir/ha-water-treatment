@@ -191,11 +191,11 @@ def capture(journal, action, payload, data, revision, operation_id, now, today):
             checks += [event for event in archived.get('history', []) if event.get('action') == 'check' and event.get('level') in ('low', 'empty')]
         # An untimed same-day low may be later than any timed check.
         prior = max(checks, key=lambda event: (event.get('date', ''),
-                    event.get('performed_at') is None, event.get('performed_at') or ''), default=None)
+                    _instant(event.get('performed_at')) is None, _instant(event.get('performed_at')) or datetime.min.replace(tzinfo=timezone.utc)), default=None)
         event = data['salt']['history'][-1]
-        instant = now.astimezone(timezone.utc).isoformat() if payload.get('performed_now') is True and event['date'] == today.isoformat() else None
+        instant = event.get('performed_at')
         evidence = {'evidence_id': operation_id or uuid4().hex, 'source_revision': revision,
-                    'date': event['date'], 'performed_at': instant, 'performed_now': instant is not None, 'level': event['level'],
+                    'date': event['date'], 'performed_at': instant, 'performed_now': (payload.get('performed_now') is True or (not payload.get('date') and not payload.get('time'))) and instant is not None, 'level': event['level'],
                     'after_seq': result['lifecycle_seq'], 'prior_low': deepcopy(prior)}
         result['salt_checks'].append(deepcopy(evidence))
         if event['level'] == 'enough':

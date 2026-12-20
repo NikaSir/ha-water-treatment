@@ -55,6 +55,7 @@ callWS:async message=>{
   const event=message.payload;
   const record={action:'regeneration',date:event.date,result:event.result,salt_kg:event.salt_kg,
     estimated_salt_kg:event.salt_kg==null?salt.dose:null,water_m3:event.water_m3,refill_l:event.refill_l};
+  if(event.time)record.performed_at=event.date+'T'+event.time+':00+03:00';
   if(salt.history.some(item=>JSON.stringify(item)===JSON.stringify(record))){
     throw new Error('Такая регенерация за выбранную дату уже записана');
   }
@@ -90,7 +91,7 @@ try{
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   const by=selector=>page.locator('nikas-water-treatment-panel').locator(selector);
-  const date=by('#cycle-date'), serviceDate=by('#salt-event-date');
+  const date=by('#cycle-date'), serviceDate=by('#salt-event-date'), time=by('#cycle-time');
   const save=by('[data-filter-action="salt_regeneration"]'), feedback=by('[data-cycle-message]');
   const tick=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const open=async view=>{
@@ -122,6 +123,9 @@ try{
   assert.match(await date.evaluate(node=>[...node.labels].map(label=>label.textContent).join(' ')),/дат/i,'Date field has an associated visible label');
   assert.equal(await date.evaluate(node=>node.closest('.filter-form').querySelector('input,select')===node),true,'The cycle date is the first control in its section');
 
+  assert.equal(await time.getAttribute('type'),'time');
+  assert.match(await time.evaluate(node=>[...node.labels].map(label=>label.textContent).join(' ')),/время/i);
+  await time.fill('04:40');
   await serviceDate.fill('2026-11-06');
   await date.fill('2026-11-03');
   await date.focus();
@@ -132,11 +136,13 @@ try{
   await page.evaluate(()=>panel._loadFilters());
   assert.equal(await date.inputValue(),'2026-11-03');
   assert.equal(await serviceDate.inputValue(),'2026-11-06','The maintenance date remains independent');
+  assert.equal(await time.inputValue(),'04:40','Polling preserves known time');
   assert.equal(await date.evaluate(node=>node===window.cycleControl&&node.getRootNode().activeElement===node),true,'Polling preserves the date control and focus');
   await open('overview');
   await open('softener');
   assert.equal(await date.inputValue(),'2026-11-03','Navigation preserves the selected cycle date');
   assert.equal(await serviceDate.inputValue(),'2026-11-06');
+  assert.equal(await time.inputValue(),'04:40','Navigation preserves known time');
 
   await date.fill('');
   await page.evaluate(()=>panel._loadFilters());
@@ -168,6 +174,9 @@ try{
   const first=(await writes()).at(-1);
   assert.equal(first.payload.date,'2026-11-03','Payload uses the selected cycle date, not the maintenance date or today');
   assert.equal(first.payload.completed,true);
+  assert.equal(first.payload.time,'04:40','Actual historical time is included in the payload');
+  assert.equal(await page.evaluate(()=>fixture.settings.salt.history.at(-1).performed_at),'2026-11-03T04:40:00+03:00');
+  assert.equal(await time.inputValue(),'','Saved time draft clears after successful acknowledgement');
   assert.equal(await page.evaluate(()=>fixture.settings.salt.history.at(-1).date),'2026-11-03');
   assert.equal(await date.inputValue(),'2026-11-03','Successful save retains the cycle date');
   assert.equal(await serviceDate.inputValue(),'2026-11-06','Cycle save leaves the maintenance date intact');
@@ -195,6 +204,7 @@ try{
   await page.evaluate(()=>{window.releaseWrite();window.pendingWrite=null;});
   await waitSaved();
   assert.equal((await writes()).at(-1).payload.date,'2026-11-05','In-flight payload retains the date at submission');
+  assert.equal((await writes()).at(-1).payload.time,undefined,'An unknown historical time remains absent');
   assert.equal(await page.evaluate(()=>fixture.settings.salt.history.at(-1).date),'2026-11-05');
   assert.equal(await date.inputValue(),'2026-11-07','A newer date draft survives the completed write');
   assert.equal(await date.evaluate(node=>node.getRootNode().activeElement===node),true,'The newer focused date stays focused after acknowledgement');

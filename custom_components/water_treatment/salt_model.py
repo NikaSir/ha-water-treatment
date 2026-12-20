@@ -140,6 +140,8 @@ def salt_action(current, action, payload, today):
     cfg = migrate_salt(current)
     stamp = event_date(payload, today)
     event = {'action': action, 'date': stamp}
+    if payload.get('performed_at'):
+        event['performed_at'] = payload['performed_at']
     retrospective = action == 'regeneration' and bool(cfg['last_ledger_date'] and stamp < cfg['last_ledger_date'])
     if action in ('topup', 'service', 'remove'):
         if cfg['last_ledger_date'] and stamp < cfg['last_ledger_date']:
@@ -223,7 +225,10 @@ def salt_action(current, action, payload, today):
         for key, maximum in (('water_m3', 10), ('refill_l', 100)):
             if payload.get(key) is not None:
                 event[key] = number(payload[key], maximum, allow_zero=True)
-        if event in cfg['history']:
+        signature = {key: value for key, value in event.items() if key != 'performed_at'}
+        if any({key: value for key, value in prior.items() if key != 'performed_at'} == signature
+               and (not prior.get('performed_at') or not event.get('performed_at')
+                    or prior['performed_at'] == event['performed_at']) for prior in cfg['history']):
             raise ValueError('Такая регенерация за выбранную дату уже записана')
         if retrospective:
             cfg.update(_replay_stock(cfg, event))

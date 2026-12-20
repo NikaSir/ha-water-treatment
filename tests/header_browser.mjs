@@ -127,8 +127,8 @@ try {
       const surface = await refresh.evaluate(node => getComputedStyle(node).backgroundColor);
       assert.equal(surface === "rgb(255, 255, 255)", !dark);
       for (const part of [caption, by(".header-title strong")]) {
-        assert.ok(await part.evaluate(node => node.scrollWidth <= node.clientWidth &&
-          getComputedStyle(node).whiteSpace === "nowrap"), `Header text fits at ${width - sidebar}px`);
+        const geometry = await part.evaluate(node => ({text:node.textContent, scroll:node.scrollWidth, client:node.clientWidth, nowrap:getComputedStyle(node).whiteSpace, font:getComputedStyle(node).fontSize}));
+        assert.ok(geometry.scroll <= geometry.client && geometry.nowrap === "nowrap", `Header text fits at ${width - sidebar}px: ${JSON.stringify(geometry)}`);
       }
       assert.equal(await caption.evaluate(node => getComputedStyle(node).fontWeight), "500");
       assert.equal(await by(".header-title strong").evaluate(node => getComputedStyle(node).fontWeight), "700");

@@ -2,7 +2,7 @@
 
 Published prerelease: [0.2.0-beta010](https://github.com/NikaSir/ha-water-treatment/releases/tag/0.2.0-beta010). It adds duplicate regeneration cleanup with an archived copy of the previous journal.
 
-Prepared draft: `0.2.0-beta012`, declared in `custom_components/water_treatment/manifest.json`. It fixes notification producer event-loop dispatch for the installed `nikas_notifications` 0.1.0-beta003 centre. Live installation and publication require separate approval.
+Prepared draft: `0.2.0-beta013`, declared in `custom_components/water_treatment/manifest.json`. It adds actual maintenance times while keeping date-only historical records. Live installation and publication require separate approval.
 
 Beta007 adds an independent regeneration date beside the completed-cycle form.
 Retrospective cycles after the last recorded tank service rebuild the salt stock
