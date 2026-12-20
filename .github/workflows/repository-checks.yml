@@ -56,6 +56,24 @@ jobs:
           npx playwright install --with-deps chromium
           node tests/header_browser.mjs
 
+  webkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Validate production panel in WebKit
+        env:
+          OVERVIEW_BROWSER: webkit
+        run: |
+          npm install --no-save --no-package-lock playwright@1.62.1
+          npx playwright install --with-deps webkit
+          npm run check:browser
+
   ha-runtime:
     runs-on: ubuntu-latest
     steps:
