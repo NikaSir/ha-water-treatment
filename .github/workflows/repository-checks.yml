@@ -72,7 +72,11 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.62.1
           npx playwright install --with-deps webkit
-          npm run check:browser
+          status=0
+          for test in header_browser overview_browser treatment_readability_browser regeneration_date_browser; do
+            node "tests/$test.mjs" || status=1
+          done
+          exit "$status"
 
   ha-runtime:
     runs-on: ubuntu-latest

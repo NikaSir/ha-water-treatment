@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-FINGERPRINT = "13cddfb0d65fc5c4f5537d04979a8f5ea44d923a80abe993e67e5737c5a16123"
+FINGERPRINT = "38dabc7529fc2922bf0dae894895da16ae8b474ac10e27002345301b3ae07dfe"
 VERSION = "0.2.0-beta013"
 FILES = {
   "__init__.py": "2e6b890b0ba4ac248d538f8a88b32d22d1c8912fb5664a1afd03aade9f068816",
@@ -22,11 +22,11 @@ FILES = {
   "frontend/src/overview-model.js": "6421dcf9ab5348adba0d24cf53583952aab42aab06a8c426353858800525628c",
   "frontend/src/overview-ui.js": "5381a1fb519c05cd18d41ec58824bb8b9edea857c47c2ef2ee89bd0f4d23cff6",
   "frontend/src/softening-ui.js": "bf2c21cd2e1c49cf4547ab2d89fec6cfac8a4dbe905df02b0af04b33920f2e81",
-  "frontend/src/styles.css": "ebefe429728e15b683b1c5ae69b89ffbe13ef346ebf54c5ff6a2fb49c806e5e6",
+  "frontend/src/styles.css": "d4f8ebd604b3f17ca70921cd24cacfafbdb03caba276562fb63a3f694cd01956",
   "frontend/src/treatment-ui.js": "5c6a4c725c9b4ed3a20687e6b2932b0c402909a1c177e62ab8b491788091db0d",
   "frontend/src/water-treatment-panel-core.js": "9f1034e1eb6bef31d996db93e430920222066077b83f17fadcc689c1f14dc94e",
   "frontend/src/zoom-controller.js": "1358fdbf7835bab7adcb9e54d46af803568a7957a74a32fc8bad4382b8016b4e",
-  "frontend/water-treatment-panel.js": "b581c26582dfb4feff9b9139a61278d5c7504915e1300553fd155434799a34b8",
+  "frontend/water-treatment-panel.js": "36ecebc74fd055a47c12fffb4875030d6386495cdeb2f5f3ff74d86939cbf18f",
   "journal_storage.py": "5744e1507ae9374baf961d134af36eccb133aa1a87cbeabc26ff297b933b2f61",
   "maintenance_time.py": "607403f6dd7b0cf0c432d52dc05cc8471535a24892b3c50d2e466987860e9190",
   "manifest.json": "2d4f0f45140241c034351f7876eca05db64ce89748ae1ec3c17408c093bf4031",
