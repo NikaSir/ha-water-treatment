@@ -1,0 +1,46 @@
+{
+  "schema": "nikas-branch-archive-v1",
+  "repository": "NikaSir/ha-water-treatment",
+  "created_date": "2026-12-20",
+  "group": "B",
+  "archive_branch": "archive/group-b-2026-12-20",
+  "warning": "Архив исходных Git-коммитов. Не сливать с main. Не удалять без независимого git bundle.",
+  "branches": [
+    {
+      "name": "codex/nikas-compact-status-standard",
+      "sha": "192fe4d04e9a8d283c82446f0493f828b982775c",
+      "merged_pr": 11,
+      "squash_merge_sha": "d66a7f3d9251d0c17c284635709bbbc634813ec1"
+    },
+    {
+      "name": "feat/standalone-water-treatment",
+      "sha": "993dc3708157a9cee1fa30f04cd8bc94ce5a78e8",
+      "merged_pr": 1,
+      "squash_merge_sha": "262efc00b78abf1e633d379c7686ad1fe5bdaab1"
+    },
+    {
+      "name": "fix/notifications-rescue-beta011",
+      "sha": "1e098656512e676cf101c05b5ab1b54a9e12ad79",
+      "merged_pr": 15,
+      "squash_merge_sha": "9537a94ed78470c8262784b5ca98ae2afba89631"
+    },
+    {
+      "name": "fix/regeneration-duplicates-beta010",
+      "sha": "f21fc6e536bffd1c23330f3e247cb4011c44f12c",
+      "merged_pr": 13,
+      "squash_merge_sha": "73b92baf60d9ea4934afb492c0f41f6c60cb68d1"
+    },
+    {
+      "name": "fix/unique-release-preflight-context",
+      "sha": "b303f21a38202a052f13424d824cd768fe91cb88",
+      "merged_pr": 14,
+      "squash_merge_sha": "770d088e5363cc1a0084ba0155f6bf1b20113e54"
+    },
+    {
+      "name": "ui/marketplace-brand-icons-20261129",
+      "sha": "cffba1a06fc0517a0ad938b4342ad1e3e6e2e3bc",
+      "merged_pr": 12,
+      "squash_merge_sha": "eb5bf448cdc93e24115d9db0bc8bde739070670e"
+    }
+  ]
+}
